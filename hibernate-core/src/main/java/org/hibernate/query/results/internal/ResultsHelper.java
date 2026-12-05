@@ -64,8 +64,7 @@ public class ResultsHelper {
 		return resolver.resolveSqlExpression(
 				createColumnReferenceKey(
 						tableReference,
-						selectableMapping.getSelectablePath(),
-						selectableMapping.getJdbcMapping()
+						selectableMapping
 				),
 				processingState -> new ResultSetMappingSqlSelection(
 						valuesArrayPosition,

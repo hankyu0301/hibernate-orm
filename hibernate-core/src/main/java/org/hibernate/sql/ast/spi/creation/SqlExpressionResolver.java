@@ -1,5 +1,6 @@
 package org.hibernate.sql.ast.spi.creation;
 
+import java.util.Objects;
 import java.util.function.Function;
 
 import jakarta.annotation.Nullable;
@@ -62,9 +63,6 @@ public interface SqlExpressionResolver {
 	}
 
 	static ColumnReferenceKey createColumnReferenceKey(String qualifier, SelectablePath selectablePath, JdbcMapping jdbcMapping) {
-		assert qualifier != null : "qualifier expected to be non-null";
-		assert selectablePath != null : "selectablePath expected to be non-null";
-		assert jdbcMapping != null : "jdbcMapping expected to be non-null";
 		return new ColumnReferenceKey( qualifier, selectablePath, jdbcMapping );
 	}
 
@@ -77,7 +75,13 @@ public interface SqlExpressionResolver {
 	 * Convenience form for creating a key from table expression and SelectableMapping
 	 */
 	static ColumnReferenceKey createColumnReferenceKey(String tableExpression, SelectableMapping selectable) {
-		return createColumnReferenceKey( tableExpression, selectable.getSelectablePath(), selectable.getJdbcMapping() );
+		// Formula paths may use an attribute name that also names a physical column.
+		return new ColumnReferenceKey(
+				tableExpression,
+				selectable.getSelectablePath(),
+				selectable.getJdbcMapping(),
+				selectable.isFormula() ? selectable.getSelectionExpression() : null
+		);
 	}
 
 	/**
@@ -86,7 +90,7 @@ public interface SqlExpressionResolver {
 	static ColumnReferenceKey createColumnReferenceKey(TableReference tableReference, SelectableMapping selectable) {
 		assert tableReference.containsAffectedTableName( selectable.getContainingTableExpression() )
 				: String.format( ROOT, "Expecting tables to match between TableReference (%s) and SelectableMapping (%s)", tableReference.getTableId(), selectable.getContainingTableExpression() );
-		return createColumnReferenceKey( tableReference, selectable.getSelectablePath(), selectable.getJdbcMapping() );
+		return createColumnReferenceKey( tableReference.getIdentificationVariable(), selectable );
 	}
 
 	/**
@@ -96,9 +100,7 @@ public interface SqlExpressionResolver {
 	 */
 	@Deprecated(forRemoval = true)
 	static ColumnReferenceKey createDiscriminatorColumnReferenceKey(TableReference tableReference, EntityDiscriminatorMapping discriminatorMapping) {
-		assert tableReference.containsAffectedTableName( discriminatorMapping.getContainingTableExpression() )
-				: String.format( ROOT, "Expecting tables to match between TableReference (%s) and SelectableMapping (%s)", tableReference.getTableId(), discriminatorMapping.getContainingTableExpression() );
-		return createColumnReferenceKey( tableReference, discriminatorMapping.getSelectablePath(), discriminatorMapping.getJdbcMapping() );
+		return createColumnReferenceKey( tableReference, discriminatorMapping );
 	}
 
 	default Expression resolveSqlExpression(TableReference tableReference, SelectableMapping selectableMapping) {
@@ -133,8 +135,21 @@ public interface SqlExpressionResolver {
 		private final String tableQualifier;
 		private final SelectablePath selectablePath;
 		private final JdbcMapping jdbcMapping;
+		private final @Nullable String formula;
 
 		public ColumnReferenceKey(String tableQualifier, SelectablePath selectablePath, JdbcMapping jdbcMapping) {
+			this( tableQualifier, selectablePath, jdbcMapping, null );
+		}
+
+		private ColumnReferenceKey(
+				String tableQualifier,
+				SelectablePath selectablePath,
+				JdbcMapping jdbcMapping,
+				@Nullable String formula) {
+			assert tableQualifier != null : "qualifier expected to be non-null";
+			assert selectablePath != null : "selectablePath expected to be non-null";
+			assert jdbcMapping != null : "jdbcMapping expected to be non-null";
+			this.formula = formula;
 			this.tableQualifier = tableQualifier;
 			this.selectablePath = selectablePath;
 			this.jdbcMapping = jdbcMapping;
@@ -152,7 +167,8 @@ public interface SqlExpressionResolver {
 			final ColumnReferenceKey that = (ColumnReferenceKey) o;
 			return tableQualifier.equals( that.tableQualifier )
 					&& selectablePath.equals( that.selectablePath )
-					&& jdbcMapping.equals( that.jdbcMapping );
+					&& jdbcMapping.equals( that.jdbcMapping )
+					&& Objects.equals( formula, that.formula );
 		}
 
 		@Override
@@ -160,7 +176,7 @@ public interface SqlExpressionResolver {
 			int result = tableQualifier.hashCode();
 			result = 31 * result + selectablePath.hashCode();
 			result = 31 * result + jdbcMapping.hashCode();
-			return result;
+			return 31 * result + Objects.hashCode( formula );
 		}
 	}
 }
